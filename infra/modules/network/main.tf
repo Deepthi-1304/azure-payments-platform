@@ -20,6 +20,7 @@ resource "azurerm_subnet" "db" {
   resource_group_name  = var.resource_group_name
   virtual_network_name = azurerm_virtual_network.this.name
   address_prefixes     = [var.db_subnet_cidr]
+  service_endpoints    = ["Microsoft.Storage"] # Azure adds this itself for PostgreSQL; declare it so Terraform agrees
 
   delegation {
     name = "postgres"

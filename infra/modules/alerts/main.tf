@@ -45,6 +45,7 @@ resource "azurerm_monitor_metric_alert" "node_cpu" {
     aggregation      = "Average"
     operator         = "GreaterThan"
     threshold        = 80
+    skip_metric_validation = true
   }
 
   action {

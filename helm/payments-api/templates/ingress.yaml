@@ -5,6 +5,10 @@ metadata:
   name: payments-api
   labels:
     {{- include "payments-api.labels" . | nindent 4 }}
+    {{- if .Values.ingress.allowedSourceRange }}
+  annotations:
+    nginx.ingress.kubernetes.io/whitelist-source-range: {{ .Values.ingress.allowedSourceRange | quote }}
+  {{- end }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tls.enabled }}

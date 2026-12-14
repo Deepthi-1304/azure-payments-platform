@@ -22,6 +22,7 @@ service:
 ingress:
   enabled: true
   className: nginx
+  allowedSourceRange: ""
   host: ""              # empty = match any host (use the ingress public IP)
   tls:
     enabled: false
