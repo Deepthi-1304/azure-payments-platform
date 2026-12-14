@@ -1,0 +1,42 @@
+replicaCount: 2
+
+image:
+  repository: ""        # set by the pipeline: <acr>.azurecr.io/payments-api
+  tag: ""               # set by the pipeline: the git SHA
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  name: payments-api    # must match the federated credential subject in Terraform
+
+# Workload identity + Key Vault CSI (values come from `terraform output`)
+workloadIdentity:
+  clientId: ""
+  tenantId: ""
+keyVault:
+  name: ""
+
+service:
+  port: 80
+  targetPort: 8080
+
+ingress:
+  enabled: true
+  className: nginx
+  host: ""              # empty = match any host (use the ingress public IP)
+  tls:
+    enabled: false
+    secretName: payments-api-tls
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

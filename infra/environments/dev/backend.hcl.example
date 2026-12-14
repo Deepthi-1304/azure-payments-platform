@@ -1,0 +1,4 @@
+# Copy to backend.hcl (git-ignored). Values are printed by scripts/bootstrap.sh.
+resource_group_name  = "rg-paylab-tfstate"
+storage_account_name = "stpaylabtfstateXXXXX"
+container_name       = "tfstate"

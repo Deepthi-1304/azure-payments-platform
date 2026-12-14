@@ -1,0 +1,90 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "helm/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false   # never cancel a deploy half-way
+
+env:
+  IMAGE_NAME: payments-api
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: dev
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and push to ACR
+        run: |
+          az acr login --name "${{ vars.ACR_NAME }}"
+          IMAGE="${{ vars.ACR_NAME }}.azurecr.io/${IMAGE_NAME}:${{ steps.meta.outputs.tag }}"
+          docker build -t "$IMAGE" app
+          docker push "$IMAGE"
+
+  deploy-dev:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/setup-helm@v4
+      - uses: azure/setup-kubectl@v4
+      - uses: azure/use-kubelogin@v1
+        with:
+          kubelogin-version: v0.1.4
+      - uses: azure/aks-set-context@v4
+        with:
+          resource-group: ${{ vars.AKS_RG }}
+          cluster-name: ${{ vars.AKS_NAME }}
+          use-kubelogin: "true"
+      - name: kubelogin (use the az login session)
+        run: kubelogin convert-kubeconfig -l azurecli
+      - name: Helm upgrade (atomic)
+        run: |
+          helm upgrade --install payments-api helm/payments-api \
+            --namespace payments --create-namespace \
+            -f helm/payments-api/values-dev.yaml \
+            --set image.repository="${{ vars.ACR_NAME }}.azurecr.io/${IMAGE_NAME}" \
+            --set image.tag="${{ needs.build.outputs.tag }}" \
+            --set workloadIdentity.clientId="${{ vars.WORKLOAD_CLIENT_ID }}" \
+            --set workloadIdentity.tenantId="${{ vars.AZURE_TENANT_ID }}" \
+            --set keyVault.name="${{ vars.KEY_VAULT_NAME }}" \
+            --atomic --wait --timeout 5m
+      - name: Smoke test
+        run: |
+          kubectl -n payments rollout status deploy/payments-api --timeout=120s
+          kubectl -n payments get pods
+
+  # Prod only runs when the "prod" environment is approved by a required reviewer
+  # (configure under repo Settings > Environments > prod). Only usable once the
+  # prod Terraform environment exists; see docs/deployment-guide.md.
+  deploy-prod:
+    if: ${{ vars.ENABLE_PROD == 'true' }}
+    needs: [build, deploy-dev]
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "Prod uses its own ACR/AKS/identity variables; copy the deploy-dev steps with prod values."
