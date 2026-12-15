@@ -1,9 +1,15 @@
 name: deploy
+
+# Runs when a version tag (v1.0.0, v1.0.1, ...) is pushed, or by hand from the Actions tab.
+# It is deliberately NOT triggered by every push to main: the dev environment is
+# destroyed between sessions to save cost, and a deploy with no cluster would just fail.
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  id-token: write
+  id-token: write   # lets the job ask GitHub for an OIDC token to log in to Azure (no stored password)
   contents: read
 
 concurrency:
@@ -14,7 +20,23 @@ env:
   IMAGE_NAME: payments-api
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: app/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     environment: dev
     outputs:
@@ -22,7 +44,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: meta
-        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+        name: Pick the image tag (version tag if there is one, else the commit SHA)
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="${GITHUB_SHA::12}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -59,6 +88,8 @@ jobs:
       - name: kubelogin (use the az login session)
         run: kubelogin convert-kubeconfig -l azurecli
       - name: Helm upgrade (atomic)
+        env:
+          ALLOWED_SOURCE_RANGE: ${{ secrets.ALLOWED_SOURCE_RANGE }}
         run: |
           helm upgrade --install payments-api helm/payments-api \
             --namespace payments --create-namespace \
@@ -68,20 +99,34 @@ jobs:
             --set workloadIdentity.clientId="${{ vars.WORKLOAD_CLIENT_ID }}" \
             --set workloadIdentity.tenantId="${{ vars.AZURE_TENANT_ID }}" \
             --set keyVault.name="${{ vars.KEY_VAULT_NAME }}" \
+            --set-string ingress.allowedSourceRange="$ALLOWED_SOURCE_RANGE" \
             --atomic --wait --timeout 5m
-      - name: Smoke test
+      - name: Smoke test (through port-forward, because GitHub runners are not on the IP allow-list)
         run: |
-          kubectl -n payments rollout status deploy/payments-api --timeout=120s
+          kubectl -n payments rollout status deploy/payments-api --timeout=180s
           kubectl -n payments get pods
+          kubectl -n payments port-forward svc/payments-api 8080:80 > /tmp/port-forward.log 2>&1 &
+          PF_PID=$!
+          trap 'kill $PF_PID' EXIT
+          for i in $(seq 1 20); do
+            curl -fsS http://localhost:8080/health > /dev/null 2>&1 && break
+            sleep 2
+          done
+          bash scripts/smoke-test.sh http://localhost:8080
 
-  # Prod only runs when the "prod" environment is approved by a required reviewer
-  # (configure under repo Settings > Environments > prod). Only usable once the
-  # prod Terraform environment exists; see docs/deployment-guide.md.
-  deploy-prod:
-    if: ${{ vars.ENABLE_PROD == 'true' }}
-    needs: [build, deploy-dev]
+  # Only for version tags: publish the GitHub Release once the deploy and smoke test passed.
+  release:
+    if: github.ref_type == 'tag'
+    needs: deploy-dev
     runs-on: ubuntu-latest
-    environment: prod
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
-      - run: echo "Prod uses its own ACR/AKS/identity variables; copy the deploy-dev steps with prod values."
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
