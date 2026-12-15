@@ -69,14 +69,17 @@ What I ran, and what happened:
 | Ingress IP allow-list | requests from another network got 403 |
 | Failed-release exercise | bad image tag: the old pod kept serving, cause found in pod Events, recovered with `helm rollback` |
 | Log Analytics | container logs and pod inventory arrive |
+| GitHub Actions deploy pipeline (tag `v1.0.0`) | test, build, deploy-dev and release all green. Image pushed to ACR, Helm upgrade, then the smoke test through `kubectl port-forward`: 201, then 200 with `Idempotent-Replay: true`, then 409. The GitHub Release was created automatically. Dev only. The first run failed at the Azure login step (see Known issues) |
 
 ### Not verified
-- The GitHub Actions deploy pipeline (I deployed by hand from my machine).
+- The Terraform-plan workflow: written, never run. Infrastructure is applied from my machine, not by the pipeline.
+- The pipeline's smoke test goes through a port-forward, so it does not exercise the ingress or the IP allow-list. I tested those by hand.
 - Alerts firing end to end. The alert rules exist and resolve to real metrics.
 - The prod environment: validated, never applied.
 - HTTPS (not implemented).
 
 ### Known issues
+- The first pipeline run failed at the Azure login step. GitHub's OIDC token subject included the numeric owner and repo IDs, so the federated credentials that `bootstrap.sh` created with the plain `repo:owner/name` subject did not match. I added a credential with the exact subject for the `dev` environment. `bootstrap.sh` still creates the old format and needs updating, and the plan and prod credentials need the same fix.
 - `parent_id` on the federated credential gives a provider deprecation warning (renamed in azurerm v5).
 - The crash-loop alert query was widened to include image-pull failures after I found the original did not cover them. That change is untested.
 - `Standard_B2s` was not available on my subscription, so the dev default is `Standard_D2s_v7`.
