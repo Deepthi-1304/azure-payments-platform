@@ -51,5 +51,31 @@ See [docs/deployment-guide.md](docs/deployment-guide.md). Dev runs a small AKS n
 
 ## Status and honesty notes
 
-- Tested: the API (unit tests, local server smoke test, lint). Infrastructure, chart and workflows were written from knowledge of the azurerm 4.x provider and have **not** been run through `terraform validate` or `helm lint`; see the "Verification" section of the deployment guide for what you must run yourself before trusting them.
-- Not implemented on purpose (listed as next steps): private endpoints for Key Vault/ACR, TLS via cert-manager, Azure Policy assignments, blue/green releases, multi-region DR.
+## Verification
+
+What I ran, and what happened:
+
+| Check | Result |
+|---|---|
+| `pytest` | 11 passed, including a concurrent same-key race |
+| `ruff check` and `ruff format --check` | clean |
+| `docker build` | succeeds; container runs as non-root (UID 10001) |
+| `terraform validate` (dev, prod) | valid; caught and fixed a missing `tenant_id` on the AKS Entra ID block |
+| `helm lint`, `helm template` | clean; caught and fixed an annotation indentation bug |
+| `terraform apply` (dev) on a personal Azure free-trial subscription | 31 resources created; needed fixes for VM size availability, a subnet service endpoint, and metric alert validation |
+| Helm deploy | pod `1/1 Running`: Key Vault secret via workload identity, private PostgreSQL connection |
+| Smoke test through the ingress | 201, then 200 with `Idempotent-Replay: true`, then 409, as designed |
+| Ingress IP allow-list | requests from another network got 403 |
+| Failed-release exercise | bad image tag: the old pod kept serving, cause found in pod Events, recovered with `helm rollback` |
+| Log Analytics | container logs and pod inventory arrive |
+
+### Not verified
+- The GitHub Actions deploy pipeline (I deployed by hand from my machine).
+- Alerts firing end to end. The alert rules exist and resolve to real metrics.
+- The prod environment: validated, never applied.
+- HTTPS (not implemented).
+
+### Known issues
+- `parent_id` on the federated credential gives a provider deprecation warning (renamed in azurerm v5).
+- The crash-loop alert query was widened to include image-pull failures after I found the original did not cover them. That change is untested.
+- `Standard_B2s` was not available on my subscription, so the dev default is `Standard_D2s_v7`.

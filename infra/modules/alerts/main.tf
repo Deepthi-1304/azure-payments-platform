@@ -7,14 +7,14 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "crashloop" {
   severity             = 1
   evaluation_frequency = "PT5M"
   window_duration      = "PT10M"
-  description          = "A pod in the payments namespace is in CrashLoopBackOff. See docs/runbooks/crashloop.md"
+  description          = "A pod in the payments namespace is crash-looping or cannot pull its image. See docs/runbooks/crashloop.md"
   tags                 = var.tags
 
   criteria {
     query                   = <<-KQL
       KubePodInventory
       | where Namespace == "payments"
-      | where ContainerStatusReason == "CrashLoopBackOff"
+      | where ContainerStatusReason in ("CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull")
       | summarize crashing = dcount(Name)
     KQL
     time_aggregation_method = "Maximum"

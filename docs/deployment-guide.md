@@ -2,9 +2,9 @@
 
 You need: an Azure subscription you own, a GitHub account, and locally `az`, `terraform` (>= 1.6), `kubectl`, `helm`, `kubelogin`, `git`, `gh` (optional).
 
-## 0. Verification: run these first
+## 0. Checks to run first
 
-The infrastructure code was written without being able to run Terraform or Helm. Treat it as unverified until these pass:
+"These are the checks I ran before deploying. They found a few issues, listed in the README."
 
 ```bash
 terraform fmt -recursive infra

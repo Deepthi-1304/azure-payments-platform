@@ -35,7 +35,7 @@ Terraform generates the DB password and writes the full connection URL to Key Va
 
 | | dev | prod |
 |---|---|---|
-| Nodes | 1-2 x B2s | 2-4 x D2s_v5 |
+| Nodes | 1-2 x D2s_v7 | 2-4 x D2s_v5 |
 | AKS tier | Free | Standard (SLA) |
 | ACR | Basic | Standard |
 | DB | Burstable B1ms | General Purpose D2s_v3 |

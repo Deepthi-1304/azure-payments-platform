@@ -24,7 +24,7 @@ variable "db_subnet_cidr" {
 
 variable "aks_node_vm_size" {
   type    = string
-  default = "Standard_B2s"
+  default = "Standard_D2s_v7"
 }
 variable "aks_min_nodes" {
   type    = number
